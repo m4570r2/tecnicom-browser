@@ -15,6 +15,8 @@ jobs:
         with:
           targets: x86_64-pc-windows-msvc
       - uses: Swatinem/rust-cache@v2
+      - name: Prueba de interfaz JavaScript
+        run: node tests/ui-smoke.cjs
       - name: Pruebas unitarias
         run: cargo test --target x86_64-pc-windows-msvc
       - name: Compilar
@@ -25,14 +27,14 @@ jobs:
           New-Item -ItemType Directory -Force -Path dist | Out-Null
           Copy-Item target/x86_64-pc-windows-msvc/release/tecnicom-browser.exe dist/
           Copy-Item PORTABLE.txt dist/
-          Compress-Archive -Path dist/* -DestinationPath Tecnicom-Browser-0.2.1-Windows-x64.zip -Force
+          Compress-Archive -Path dist/* -DestinationPath Tecnicom-Browser-0.2.2-Windows-x64.zip -Force
       - uses: actions/upload-artifact@v4
         with:
-          name: Tecnicom-Browser-0.2.1-Windows-x64
-          path: Tecnicom-Browser-0.2.1-Windows-x64.zip
+          name: Tecnicom-Browser-0.2.2-Windows-x64
+          path: Tecnicom-Browser-0.2.2-Windows-x64.zip
       - name: Publicar prerelease
         if: startsWith(github.ref, 'refs/tags/v')
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "${{ github.ref_name }}" Tecnicom-Browser-0.2.1-Windows-x64.zip --title "Tecnicom Browser ${{ github.ref_name }}" --notes "Versión experimental. Requiere Microsoft Edge WebView2 Runtime." --prerelease
+        run: gh release create "${{ github.ref_name }}" Tecnicom-Browser-0.2.2-Windows-x64.zip --title "Tecnicom Browser ${{ github.ref_name }}" --notes "Versión experimental. Requiere Microsoft Edge WebView2 Runtime." --prerelease
