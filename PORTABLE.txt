@@ -1,6 +1,10 @@
-TECNICOM BROWSER 0.2.0 - EXPERIMENTAL
+TECNICOM BROWSER 0.2.1 - EXPERIMENTAL
 
 Ejecutar tecnicom-browser.exe desde una carpeta con permiso de escritura.
 Se creará Datos/favoritos.json junto al ejecutable.
 Requiere Windows x64 y Microsoft Edge WebView2 Runtime.
 No necesita instalar Rust, Cargo ni Visual Studio.
+
+El perfil de WebView2 se configura para Datos/WebView2. Mantén una copia de
+Datos con el programa y verifica que el perfil se cree correctamente.
+Si no inicia, revisa Datos/error_inicio.txt (si la carpeta permite escritura).

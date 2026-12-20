@@ -1,12 +1,18 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use serde::{Deserialize, Serialize};
-use std::{fs, path::PathBuf};
-use tao::{dpi::{LogicalPosition, LogicalSize, Rect}, event::{Event, WindowEvent}, event_loop::{ControlFlow, EventLoop}, window::WindowBuilder};
-use wry::{WebView, WebViewBuilder};
+use std::{fs, path::{Path, PathBuf}};
+use tao::{
+    dpi::{LogicalPosition, LogicalSize, PhysicalSize},
+    event::{Event, WindowEvent},
+    event_loop::{ControlFlow, EventLoopBuilder},
+    window::{Window, WindowBuilder},
+};
+use wry::{Rect, WebView, WebViewBuilder};
 
 const HOME: &str = "https://www.google.com/";
 const BAR_HEIGHT: f64 = 84.0;
+const FAVORITES_HEIGHT: f64 = 220.0;
 
 #[derive(Clone, Serialize, Deserialize)]
 struct Favorite { title: String, url: String }
@@ -15,86 +21,227 @@ struct Command { action: String, #[serde(default)] value: String }
 #[derive(Serialize)]
 struct TabInfo { title: String, url: String }
 #[derive(Serialize)]
-struct UiState<'a> { tabs: Vec<TabInfo>, active: usize, favorites: &'a [Favorite] }
+struct UiState<'a> {
+    tabs: Vec<TabInfo>,
+    active: usize,
+    favorites: &'a [Favorite],
+    favorites_open: bool,
+    status: &'a str,
+}
 struct Tab { webview: WebView, url: String }
 
 fn normalize(input: &str) -> Option<String> {
     let s = input.trim();
     if s.is_empty() { return None; }
-    if let Ok(u) = url::Url::parse(s) {
-        return if matches!(u.scheme(), "https" | "http") { Some(u.to_string()) } else { None };
+    if s.starts_with("http://") || s.starts_with("https://") {
+        return url::Url::parse(s).ok().filter(|u| u.host_str().is_some()).map(|u| u.to_string());
     }
-    if s.contains(' ') || !s.contains('.') {
-        let q: String = url::form_urlencoded::byte_serialize(s.as_bytes()).collect();
-        return Some(format!("https://www.google.com/search?q={q}"));
+    if s.contains("://") || s.starts_with("javascript:") || s.starts_with("data:") || s.starts_with("file:") {
+        return None;
     }
-    Some(format!("https://{s}"))
+    if !s.chars().any(char::is_whitespace) && (s.contains('.') || s.starts_with("localhost:") || s == "localhost") {
+        return url::Url::parse(&format!("https://{s}")).ok().filter(|u| u.host_str().is_some()).map(|u| u.to_string());
+    }
+    let query: String = url::form_urlencoded::byte_serialize(s.as_bytes()).collect();
+    Some(format!("https://www.google.com/search?q={query}"))
 }
-fn data_file() -> PathBuf {
-    let root = std::env::current_exe().ok().and_then(|p| p.parent().map(|x| x.to_path_buf())).unwrap_or_else(|| PathBuf::from("."));
-    let data = root.join("Datos");
-    let _ = fs::create_dir_all(&data);
-    data.join("favoritos.json")
+
+fn is_web_url(s: &str) -> bool {
+    url::Url::parse(s).map(|u| matches!(u.scheme(), "http" | "https") && u.host_str().is_some()).unwrap_or(false)
 }
-fn bounds(size: tao::dpi::PhysicalSize<u32>, scale: f64) -> Rect {
-    let w = size.width as f64 / scale;
-    let h = size.height as f64 / scale;
-    Rect { position: LogicalPosition::new(0.0, BAR_HEIGHT).into(), size: LogicalSize::new(w.max(1.0), (h-BAR_HEIGHT).max(1.0)).into() }
+
+fn data_dir() -> PathBuf {
+    std::env::current_exe().ok()
+        .and_then(|p| p.parent().map(Path::to_path_buf))
+        .unwrap_or_else(|| PathBuf::from(".")).join("Datos")
 }
-fn toolbar_bounds(size: tao::dpi::PhysicalSize<u32>, scale: f64) -> Rect {
-    Rect { position: LogicalPosition::new(0.0, 0.0).into(), size: LogicalSize::new((size.width as f64/scale).max(1.0), BAR_HEIGHT).into() }
+
+fn rects(size: PhysicalSize<u32>, scale: f64, favorites_open: bool) -> (Rect, Rect) {
+    let scale = scale.max(0.1);
+    let w = (size.width as f64 / scale).max(1.0);
+    let h = (size.height as f64 / scale).max(1.0);
+    let requested = BAR_HEIGHT + if favorites_open { FAVORITES_HEIGHT } else { 0.0 };
+    let top = requested.min((h - 1.0).max(1.0));
+    (
+        Rect { position: LogicalPosition::new(0.0, 0.0).into(), size: LogicalSize::new(w, top).into() },
+        Rect { position: LogicalPosition::new(0.0, top).into(), size: LogicalSize::new(w, (h-top).max(1.0)).into() },
+    )
 }
-fn create_tab(window: &tao::window::Window, rect: Rect, address: &str) -> wry::Result<Tab> {
-    let view = WebViewBuilder::new().with_bounds(rect).with_url(address).build(window)?;
+
+fn create_tab(window: &Window, address: &str, favorites_open: bool) -> wry::Result<Tab> {
+    let (_, content) = rects(window.inner_size(), window.scale_factor(), favorites_open);
+    // Child webviews have independent coordinates within the window.
+    let view = WebViewBuilder::new()
+        .with_bounds(content)
+        .with_navigation_handler(|url| is_web_url(&url) || url == "about:blank")
+        .with_url(address)
+        .build_as_child(window)?;
     Ok(Tab { webview: view, url: address.to_owned() })
 }
-fn update_toolbar(toolbar: &WebView, tabs: &[Tab], active: usize, favorites: &[Favorite]) {
-    let state = UiState { tabs: tabs.iter().enumerate().map(|(i,t)| TabInfo { title: if i==active { "Pestaña actual".into() } else { format!("Pestaña {}",i+1) }, url:t.url.clone() }).collect(), active, favorites };
-    if let Ok(json) = serde_json::to_string(&state) { let _ = toolbar.evaluate_script(&format!("render({json})")); }
+
+fn layout(window: &Window, toolbar: &WebView, tabs: &[Tab], open: bool) {
+    let (bar, _) = rects(window.inner_size(), window.scale_factor(), open);
+    let _ = toolbar.set_bounds(bar);
+    for tab in tabs {
+        let (_, content) = rects(window.inner_size(), window.scale_factor(), open);
+        let _ = tab.webview.set_bounds(content);
+    }
 }
-fn main() -> wry::Result<()> {
-    let event_loop = EventLoop::<String>::with_user_event();
-    let window = WindowBuilder::new().with_title("Tecnicom Browser 0.2.0").with_inner_size(LogicalSize::new(1200.0, 800.0)).build(&event_loop).expect("No se pudo crear la ventana");
-    let scale = window.scale_factor();
-    let size = window.inner_size();
+
+fn update_toolbar(toolbar: &WebView, tabs: &[Tab], active: usize, favorites: &[Favorite], open: bool, status: &str) {
+    let state = UiState {
+        tabs: tabs.iter().map(|tab| TabInfo {
+            title: url::Url::parse(&tab.url).ok().and_then(|u| u.host_str().map(str::to_owned)).unwrap_or_else(|| "Nueva pestaña".into()),
+            url: tab.url.clone(),
+        }).collect(),
+        active, favorites, favorites_open: open, status,
+    };
+    if let Ok(json) = serde_json::to_string(&state) {
+        let _ = toolbar.evaluate_script(&format!("if(typeof render==='function')render({json})"));
+    }
+}
+
+fn save_favorites(path: &Path, favorites: &[Favorite]) -> Result<(), String> {
+    let json = serde_json::to_string_pretty(favorites).map_err(|e| e.to_string())?;
+    fs::write(path, json).map_err(|e| e.to_string())
+}
+
+fn main() {
+    if let Err(e) = run() {
+        let _ = fs::write(data_dir().join("error_inicio.txt"), e.to_string());
+        eprintln!("Tecnicom Browser: {e}");
+    }
+}
+
+fn run() -> wry::Result<()> {
+    let data = data_dir();
+    let _ = fs::create_dir_all(&data);
+    // Set this before creating any WebView2 environment.
+    std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", data.join("WebView2"));
+    let path = data.join("favoritos.json");
+    let mut favorites: Vec<Favorite> = fs::read_to_string(&path).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+    favorites.retain(|f| is_web_url(&f.url));
+
+    // Tao 0.30 creates typed event loops through EventLoopBuilder.
+    let event_loop = EventLoopBuilder::<String>::with_user_event().build();
+    let window = WindowBuilder::new()
+        .with_title("Tecnicom Browser 0.2.1")
+        .with_min_inner_size(LogicalSize::new(640.0, 400.0))
+        .with_inner_size(LogicalSize::new(1200.0, 800.0))
+        .build(&event_loop).expect("No se pudo crear la ventana");
+    let (bar, _) = rects(window.inner_size(), window.scale_factor(), false);
     let proxy = event_loop.create_proxy();
     let toolbar = WebViewBuilder::new()
-        .with_bounds(toolbar_bounds(size, scale))
+        .with_bounds(bar)
         .with_html(include_str!("toolbar.html"))
+        .with_navigation_handler(|url| url == "about:blank")
+        // Only the local toolbar receives an IPC handler; site views do not.
         .with_ipc_handler(move |request| { let _ = proxy.send_event(request.body().to_string()); })
-        .build(&window)?;
-    let mut tabs = vec![create_tab(&window, bounds(size, scale), HOME)?];
+        .build_as_child(&window)?;
+    let mut tabs = vec![create_tab(&window, HOME, false)?];
     let mut active = 0usize;
-    let path = data_file();
-    let mut favorites: Vec<Favorite> = fs::read_to_string(&path).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
-    update_toolbar(&toolbar, &tabs, active, &favorites);
-    event_loop.run(move |event, _, control_flow| {
+    let mut open = false;
+    update_toolbar(&toolbar, &tabs, active, &favorites, open, "");
+
+    event_loop.run(move |event: Event<'_, String>, _, control_flow| {
         *control_flow = ControlFlow::Wait;
         match event {
             Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => *control_flow = ControlFlow::Exit,
-            Event::WindowEvent { event: WindowEvent::Resized(size), .. } => {
-                let rect = bounds(size, window.scale_factor());
-                let _ = toolbar.set_bounds(toolbar_bounds(size, window.scale_factor()));
-                for tab in &tabs { let _ = tab.webview.set_bounds(rect); }
+            Event::WindowEvent { event: WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. }, .. } => {
+                layout(&window, &toolbar, &tabs, open);
             }
             Event::UserEvent(payload) => {
-                if let Ok(cmd) = serde_json::from_str::<Command>(&payload) {
-                    match cmd.action.as_str() {
-                        "new" => { if let Ok(tab) = create_tab(&window, bounds(window.inner_size(), window.scale_factor()), HOME) { let _ = tabs[active].webview.set_visible(false); tabs.push(tab); active=tabs.len()-1; } }
-                        "switch" => { if let Ok(index) = cmd.value.parse::<usize>() { if index<tabs.len() && index!=active { let _ = tabs[active].webview.set_visible(false); active=index; let _ = tabs[active].webview.set_visible(true); } } }
-                        "close" => { if let Ok(index) = cmd.value.parse::<usize>() { if index<tabs.len() { tabs.remove(index); if tabs.is_empty() { if let Ok(tab) = create_tab(&window, bounds(window.inner_size(), window.scale_factor()), HOME) { tabs.push(tab); } } active=active.min(tabs.len().saturating_sub(1)); for (i,tab) in tabs.iter().enumerate() { let _ = tab.webview.set_visible(i==active); } } } }
-                        "go" | "home" => { let input=if cmd.action=="home" {HOME} else {cmd.value.as_str()}; if let Some(address)=normalize(input) { if let Some(tab)=tabs.get_mut(active) { if tab.webview.load_url(&address).is_ok() { tab.url=address; } } } }
-                        "back" => { let _ = tabs[active].webview.evaluate_script("history.back()"); }
-                        "forward" => { let _ = tabs[active].webview.evaluate_script("history.forward()"); }
-                        "reload" => { let _ = tabs[active].webview.evaluate_script("location.reload()"); }
-                        "bookmark" => { let url=tabs[active].url.clone(); if let Some(index)=favorites.iter().position(|f| f.url==url) { favorites.remove(index); } else { favorites.push(Favorite{title:url.clone(),url}); } if let Ok(s)=serde_json::to_string_pretty(&favorites) { let _=fs::write(&path,s); } }
-                        "removeBookmark" => { favorites.retain(|f| f.url!=cmd.value); if let Ok(s)=serde_json::to_string_pretty(&favorites) { let _=fs::write(&path,s); } }
-                        _ => {}
+                let Ok(cmd) = serde_json::from_str::<Command>(&payload) else { return; };
+                let mut status = String::new();
+                match cmd.action.as_str() {
+                    "ready" => {}
+                    "favorites" => { open = !open; layout(&window, &toolbar, &tabs, open); }
+                    "new" => {
+                        match create_tab(&window, HOME, open) {
+                            Ok(tab) => {
+                                let _ = tabs[active].webview.set_visible(false);
+                                tabs.push(tab);
+                                active = tabs.len()-1;
+                            }
+                            Err(err) => status = format!("No se pudo abrir la pestaña: {err}"),
+                        }
                     }
-                    if !tabs.is_empty() { update_toolbar(&toolbar, &tabs, active, &favorites); }
+                    "switch" => {
+                        if let Ok(index) = cmd.value.parse::<usize>() {
+                            if index < tabs.len() && index != active {
+                                let _ = tabs[active].webview.set_visible(false);
+                                active = index;
+                                let _ = tabs[active].webview.set_visible(true);
+                            }
+                        }
+                    }
+                    "close" => {
+                        if let Ok(index) = cmd.value.parse::<usize>() {
+                            if index < tabs.len() {
+                                if tabs.len() == 1 {
+                                    // Keep one tab even if opening a replacement would fail.
+                                    if tabs[0].webview.load_url(HOME).is_ok() { tabs[0].url = HOME.into(); }
+                                } else {
+                                    tabs.remove(index);
+                                    if index < active { active -= 1; }
+                                    active = active.min(tabs.len()-1);
+                                    for (i, tab) in tabs.iter().enumerate() { let _ = tab.webview.set_visible(i == active); }
+                                }
+                            }
+                        }
+                    }
+                    "go" | "home" => {
+                        let input = if cmd.action == "home" { HOME } else { cmd.value.as_str() };
+                        if let Some(address) = normalize(input) {
+                            match tabs[active].webview.load_url(&address) {
+                                Ok(()) => { tabs[active].url = address; if open { open = false; layout(&window, &toolbar, &tabs, open); } }
+                                Err(err) => status = format!("No se pudo navegar: {err}"),
+                            }
+                        } else { status = "Dirección no válida".into(); }
+                    }
+                    "back" => { let _ = tabs[active].webview.evaluate_script("history.back()"); }
+                    "forward" => { let _ = tabs[active].webview.evaluate_script("history.forward()"); }
+                    "reload" => { let _ = tabs[active].webview.evaluate_script("location.reload()"); }
+                    "bookmark" => {
+                        let url = tabs[active].webview.url().ok().filter(|s| is_web_url(s)).unwrap_or_else(|| tabs[active].url.clone());
+                        let mut next = favorites.clone();
+                        if let Some(index) = next.iter().position(|f| f.url == url) { next.remove(index); }
+                        else if is_web_url(&url) { next.push(Favorite { title: url.clone(), url: url.clone() }); }
+                        match save_favorites(&path, &next) {
+                            Ok(()) => { favorites = next; tabs[active].url = url; }
+                            Err(err) => status = format!("No se pudieron guardar los favoritos: {err}"),
+                        }
+                    }
+                    "removeBookmark" => {
+                        let mut next = favorites.clone();
+                        next.retain(|f| f.url != cmd.value);
+                        match save_favorites(&path, &next) {
+                            Ok(()) => favorites = next,
+                            Err(err) => status = format!("No se pudieron guardar los favoritos: {err}"),
+                        }
+                    }
+                    _ => {}
                 }
+                update_toolbar(&toolbar, &tabs, active, &favorites, open, &status);
             }
             _ => {}
         }
     });
+    // Works whether the platform's run() is diverging or returns unit.
+    #[allow(unreachable_code)]
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn normalizes_addresses_and_search() {
+        assert_eq!(normalize("example.com").as_deref(), Some("https://example.com/"));
+        assert_eq!(normalize("https://example.com/a").as_deref(), Some("https://example.com/a"));
+        assert!(normalize("hola mundo").unwrap().contains("search?q=hola+mundo"));
+        assert!(normalize("javascript:alert(1)").is_none());
+        assert!(normalize("file:///C:/test").is_none());
+        assert!(normalize(" ").is_none());
+    }
 }
