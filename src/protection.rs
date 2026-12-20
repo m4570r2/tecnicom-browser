@@ -133,7 +133,8 @@ impl Protection {
                     let method = take_pwstr(raw_method);
                     let request = Request::new(&address, &source, request_kind(context), &method);
                     if let Ok(request) = request {
-                        if state.rules.borrow().check_network_request(&request).matched {
+                        // adblock 0.13.9: should_block() evaluates rule priority and exceptions.
+                        if state.rules.borrow().check_network_request(&request).should_block() {
                             // A synthetic response prevents the actual transfer.
                             let response = env.CreateWebResourceResponse(None::<&IStream>, 403, w!("Blocked"), w!("Content-Length: 0\r\nCache-Control: no-store"))?;
                             args.SetResponse(&response)?;
@@ -206,7 +207,31 @@ mod tests {
         let engine = compile(&cfg);
         let blocked = Request::new("https://sub.ad.example/banner.js","https://site.example/","script","GET").unwrap();
         let allowed = Request::new("https://notad.example/banner.js","https://site.example/","script","GET").unwrap();
-        assert!(engine.check_network_request(&blocked).matched);
-        assert!(!engine.check_network_request(&allowed).matched);
+        assert!(engine.check_network_request(&blocked).should_block());
+        assert!(!engine.check_network_request(&allowed).should_block());
+    }
+    #[test] fn engine_respects_exceptions_and_important_rules() {
+        let mut filters = FilterSet::new(false);
+        filters.add_filter_list(
+            "||ads.example^\n@@||ads.example/allowed.js\n||ads.example/force.js$important\n@@||ads.example/force.js".to_owned(),
+            Default::default(),
+        );
+        let engine = Engine::new_with_filter_set(filters);
+        let request = |path: &str| Request::new(
+            &format!("https://ads.example/{path}"), "https://site.example/",
+            "script", "GET",
+        ).unwrap();
+        assert!(engine.check_network_request(&request("banner.js")).should_block());
+        assert!(!engine.check_network_request(&request("allowed.js")).should_block());
+        assert!(engine.check_network_request(&request("force.js")).should_block());
+    }
+    #[test] fn protection_can_be_disabled_and_allowlisted() {
+        let mut cfg = Settings::default();
+        cfg.allowlist = "trusted.example".to_owned();
+        assert!(active_for(&cfg, "https://other.example/"));
+        assert!(!active_for(&cfg, "https://sub.trusted.example/"));
+        assert!(active_for(&cfg, "https://nottrusted.example/"));
+        cfg.enabled = false;
+        assert!(!active_for(&cfg, "https://other.example/"));
     }
 }

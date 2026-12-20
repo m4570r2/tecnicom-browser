@@ -148,7 +148,7 @@ fn main() {
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let data = data_dir();
     fs::create_dir_all(&data)?;
-    let _ = fs::write(data.join("interfaz.log"), "Tecnicom Browser 0.3.0\n");
+    let _ = fs::write(data.join("interfaz.log"), "Tecnicom Browser 0.3.1\n");
     let config_path = data.join("configuracion.json");
     let mut cfg = settings::load(&config_path, &data.join("bloqueo-dominios.txt"));
     let protection = Protection::new(cfg.clone());
@@ -161,7 +161,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     // Tao 0.30 creates typed event loops through EventLoopBuilder.
     let event_loop = EventLoopBuilder::<String>::with_user_event().build();
     let window = WindowBuilder::new()
-        .with_title("Tecnicom Browser 0.3.0")
+        .with_title("Tecnicom Browser 0.3.1")
         .with_min_inner_size(LogicalSize::new(640.0, 400.0))
         .with_inner_size(LogicalSize::new(1200.0, 800.0))
         .build(&event_loop).expect("No se pudo crear la ventana");
@@ -222,7 +222,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 let _ = toolbar.load_url("http://tecnicom-ui.localhost/");
             }
             if !ui_ready && started.elapsed() >= Duration::from_secs(9) {
-                window.set_title("Tecnicom Browser 0.3.0 — Interfaz no lista (ver Datos/interfaz.log)");
+                window.set_title("Tecnicom Browser 0.3.1 — Interfaz no lista (ver Datos/interfaz.log)");
             }
             let mut changed = false;
             if let Ok(url) = tabs[active].webview.url() {
@@ -272,7 +272,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     "ready" => {
                         if !ui_ready { log_ui("Interfaz lista: IPC recibido"); }
                         ui_ready = true;
-                        window.set_title("Tecnicom Browser 0.3.0");
+                        window.set_title("Tecnicom Browser 0.3.1");
                         layout(&window, &toolbar, &tabs, open, settings_open);
                     }
                     "protection" => {

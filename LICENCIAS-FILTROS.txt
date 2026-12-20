@@ -1,4 +1,4 @@
-Tecnicom Browser 0.3.0 — listas y motor de filtrado
+Tecnicom Browser 0.3.1 — listas y motor de filtrado
 
 EasyList, EasyPrivacy y Fanboy's Annoyance List: The EasyList authors (https://easylist.to/).
 Fuente y condiciones: https://easylist.to/pages/licence.html

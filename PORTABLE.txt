@@ -1,4 +1,4 @@
-TECNICOM BROWSER 0.3.0 — EXPERIMENTAL
+TECNICOM BROWSER 0.3.1 — EXPERIMENTAL
 Windows x64 / Rust + WebView2
 
 Extrae el ZIP portable en una carpeta escribible y ejecuta tecnicom-browser.exe.

@@ -1,8 +1,19 @@
-# Tecnicom Browser 0.3.0
+# Tecnicom Browser 0.3.1
 
 Navegador experimental de escritorio para Windows x64, portable, escrito en Rust
 (Tao 0.30.8 y Wry 0.47.2), con el motor Microsoft Edge WebView2 del sistema.
 No requiere instalar Rust ni Visual Studio en el equipo de uso.
+
+## Corrección 0.3.1
+
+Se corrige E0609 al compilar con adblock 0.13.9. Su resultado de filtrado
+no incluye el campo antiguo `matched`; se usa el método `should_block()`
+en el interceptor y en las pruebas unitarias. Este método respeta las
+excepciones y la prioridad de las reglas. Se mantiene la versión exacta
+de la dependencia y todas las funciones y datos de 0.3.0.
+
+Se agregan pruebas de excepciones, reglas importantes y lista de permitidos.
+No se modifica el diseño ni se requiere borrar la carpeta Datos/.
 
 ## Configuración
 
@@ -76,9 +87,9 @@ No borres Datos/ si quieres conservar marcadores y preferencias.
    .github y su workflow.
 4. En GitHub > Actions > Tecnicom Browser - Windows portable, espera a que finalicen
    descarga de listas, pruebas y compilación.
-5. Descarga Artifacts > Tecnicom-Browser-0.3.0-Windows-x64.
+5. Descarga Artifacts > Tecnicom-Browser-0.3.1-Windows-x64.
    Extrae hasta tener tecnicom-browser.exe y sus archivos.
-6. Para generar un prerelease, crea y sube la etiqueta v0.3.0 solo después de
+6. Para generar un prerelease, crea y sube la etiqueta v0.3.1 solo después de
    comprobar Actions. El workflow publica el ZIP en Releases.
 
 El equipo Windows necesita Microsoft Edge WebView2 Runtime disponible.
@@ -106,7 +117,7 @@ El ZIP no incluye una copia del runtime. El funcionamiento depende de su versió
 La prueba JavaScript de la interfaz y el contrato de mensajes usa un DOM simulado.
 El workflow ejecuta además pruebas Rust de URL, reglas de bloqueo y configuración,
 y compila el binario real en Windows. En el entorno de preparación no hay Rust
-ni Windows. La compilación y ejecución nativa de 0.3.0 todavía no se han validado.
+ni Windows. La compilación y ejecución nativa de 0.3.1 todavía no se han validado.
 La interfaz conserva la barra de direcciones, pestañas, botones de navegación,
 favoritos y adaptación al tema del sistema. No hay gestor de descargas ni modo
 privado todavía. Las implementaciones de vista y perfil requieren prueba real.
