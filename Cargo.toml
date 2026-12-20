@@ -1,0 +1,12 @@
+[package]
+name = "tecnicom-browser"
+version = "0.1.0"
+edition = "2021"
+authors = ["Tecnicom"]
+description = "Navegador Windows portable Rust + WebView2"
+
+[dependencies]
+tao = "0.30"
+wry = "0.47"
+tinyfiledialogs = "3.9"
+url = "2.5"

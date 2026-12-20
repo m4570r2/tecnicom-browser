@@ -1,0 +1,36 @@
+name: Tecnicom Browser - Windows portable
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+      - uses: Swatinem/rust-cache@v2
+      - name: Compilar ejecutable
+        run: cargo build --release --target x86_64-pc-windows-msvc
+      - name: Empaquetar portable
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item target/x86_64-pc-windows-msvc/release/tecnicom-browser.exe dist/
+          Copy-Item PORTABLE.txt dist/
+          Compress-Archive -Path dist/* -DestinationPath Tecnicom-Browser-0.1.0-Windows-x64.zip -Force
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Tecnicom-Browser-Windows-x64
+          path: Tecnicom-Browser-0.1.0-Windows-x64.zip
+      - name: Publicar GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: gh release create "${{ github.ref_name }}" Tecnicom-Browser-0.1.0-Windows-x64.zip --title "Tecnicom Browser ${{ github.ref_name }}" --notes "Versión experimental Windows x64. Requiere WebView2 Runtime." --prerelease
