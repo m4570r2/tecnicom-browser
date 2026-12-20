@@ -1,38 +1,29 @@
-# Tecnicom Browser
+# Tecnicom Browser 0.2.0 (experimental)
 
-Navegador experimental para Windows, desarrollado en **Rust + WebView2**. Proyecto independiente de Tecnicom QR y del SaaS.
+Navegador portable Windows x64 en Rust + Tao + Wry/WebView2.
 
-## Estado: 0.1.0 experimental
+## Cambios
 
-Esta versión es un **prototipo**, no un navegador listo para uso diario. No se ha verificado todavía la compilación en GitHub Actions.
+- Barra de direcciones y búsqueda siempre visible.
+- Pestañas con botón +, selección y cierre.
+- Atrás, adelante, recarga e inicio.
+- Favoritos con estrella, listado y eliminación.
+- Guardado de favoritos en `Datos/favoritos.json` junto al ejecutable.
+- Interfaz adaptable al tema claro/oscuro de Windows.
 
-### Implementado en el código
-- Ventana de navegación WebView2 y página de inicio.
-- Entrada de URL o búsqueda mediante diálogo (`Ctrl+L`).
-- Recargar (`Ctrl+R`), retroceder/avanzar (`Alt+←/→`) e inicio (`Ctrl+H`).
-- Compilación Windows x64 en GitHub Actions, artefacto ZIP y release preliminar mediante tag.
+## Compilación sin instalar herramientas locales
 
-### Pendiente (no implementado)
-- Barra de direcciones visible, pestañas, favoritos, historial administrable, descargas, navegación privada.
-- Bloqueo de anuncios/rastreadores tipo uBlock Origin y actualizaciones de listas.
-- Perfiles realmente portables, ajustes de privacidad, actualizador, firma de código y pruebas de seguridad.
+Subir los archivos a la raíz del repositorio GitHub, incluyendo `.github/workflows/windows.yml`. GitHub Actions compila y adjunta el ZIP portable en Artifacts. Para un prerelease, crear la etiqueta `v0.2.0`.
 
-## Dependencia de ejecución
+## Limitaciones de esta versión
 
-**Microsoft Edge WebView2 Runtime** debe estar instalado en Windows. Rust y Visual Studio no se instalan en el equipo del usuario: GitHub Actions compila en la nube. La distribución ZIP no garantiza portabilidad de los datos de navegación.
+- No ha sido compilada ni ejecutada en Windows en este entorno: la compilación real se verificará en GitHub Actions.
+- La barra refleja las URLs introducidas por el usuario; aún no se sincroniza con redirecciones ni navegación por enlaces internos de las páginas.
+- Los títulos de pestañas son genéricos, no se extrae el título HTML.
+- No hay aún gestor de descargas, bloqueo de publicidad ni modo privado.
+- WebView2 Runtime debe estar disponible en Windows.
+- Los datos portables deben ubicarse en una carpeta con permiso de escritura.
 
-## Compilación con GitHub Actions
+## Seguridad
 
-1. Crear repositorio `m4570r2/tecnicom-browser` en GitHub Manager.
-2. Copiar el **contenido** del ZIP fuente directamente a ENTRADA, no la carpeta contenedora.
-3. Subir a `main` y abrir **Actions → Tecnicom Browser - Windows portable → Run workflow**.
-4. Descargar el ZIP desde **Artifacts** si la compilación finaliza correctamente.
-5. Para publicar un prerelease, crear y subir el tag `v0.1.0` desde GitHub Manager o Git.
-
-## Seguridad y privacidad
-
-WebView2 emplea el motor de Microsoft Edge. No se implementa aún un bloqueador de anuncios. No se garantiza aislamiento de perfiles ni eliminación de rastros al cerrar. No utilizar esta versión experimental para operaciones sensibles.
-
-## Licencias
-
-El proyecto usa dependencias de terceros con sus respectivas licencias. Revisarlas antes de redistribuir.
+El navegador bloquea la navegación manual a esquemas no HTTP(S). Las páginas web se procesan mediante el motor WebView2 del sistema. No se ha realizado auditoría de seguridad.

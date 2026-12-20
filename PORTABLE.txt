@@ -1,6 +1,6 @@
-TECNICOM BROWSER 0.1.0 - EXPERIMENTAL
-Extrae el ZIP y ejecuta tecnicom-browser.exe.
-Requiere Windows 10/11 x64 con Microsoft Edge WebView2 Runtime.
-Ctrl+L URL o búsqueda; Ctrl+R recargar; Alt+Izquierda/Derecha historial; Ctrl+H inicio.
-No incluye aún pestañas, bloqueador de anuncios, favoritos ni modo privado.
-Los datos de navegación de WebView2 pueden almacenarse fuera de esta carpeta.
+TECNICOM BROWSER 0.2.0 - EXPERIMENTAL
+
+Ejecutar tecnicom-browser.exe desde una carpeta con permiso de escritura.
+Se creará Datos/favoritos.json junto al ejecutable.
+Requiere Windows x64 y Microsoft Edge WebView2 Runtime.
+No necesita instalar Rust, Cargo ni Visual Studio.
