@@ -1,83 +1,112 @@
-# Tecnicom Browser 0.2.2 (experimental)
+# Tecnicom Browser 0.3.0
 
-Navegador portable Windows x64 en Rust + Tao + Wry/WebView2.
+Navegador experimental de escritorio para Windows x64, portable, escrito en Rust
+(Tao 0.30.8 y Wry 0.47.2), con el motor Microsoft Edge WebView2 del sistema.
+No requiere instalar Rust ni Visual Studio en el equipo de uso.
 
-## Cambios
+## Configuración
 
-- Barra de direcciones y búsqueda siempre visible.
-- Pestañas con botón +, selección y cierre.
-- Atrás, adelante, recarga e inicio.
-- Favoritos con estrella, listado y eliminación.
-- Guardado de favoritos en `Datos/favoritos.json` junto al ejecutable.
-- Interfaz adaptable al tema claro/oscuro de Windows.
+Pulsa el engranaje ⚙ situado a la derecha de la barra.
 
-## Compilación sin instalar herramientas locales
+- **Inicio:** dirección HTTP/HTTPS que se abre al iniciar el navegador y al pulsar
+  el botón Inicio. Permite usarla también para pestañas nuevas; si no, se abre Google.
+- **Marcadores:** crear, editar nombre y URL, eliminar. La estrella de la barra
+  sigue permitiendo guardar o quitar la página actual.
+- **Bloqueos:** activar o desactivar globalmente la protección; seleccionar publicidad
+  (EasyList), rastreadores (EasyPrivacy), molestias (Fanboy's Annoyance List),
+  ocultación CSS, ventanas emergentes y solicitudes de notificaciones.
+  Añade dominios a bloquear o permitir, uno por línea (sin protocolo ni ruta).
+  Una excepción incluye subdominios y permite solicitudes hacia ese dominio o desde
+  la página principal de ese dominio. Las ventanas emergentes se evalúan según su
+  destino; la denegación de notificaciones es independiente.
+- Pulsa **Guardar configuración** para aplicar cambios. Se recargan las pestañas.
+  Guarda los marcadores individualmente con **Guardar marcador**.
+- El contador de protección en la barra se reinicia al cerrar la aplicación.
+  En Configuración se muestran solicitudes inspeccionadas, bloqueos,
+  errores del interceptor, total acumulado de vistas en que se instaló y líneas
+  de cada lista incluida (EasyList / EasyPrivacy / Fanboy, no son el número de
+  reglas efectivas). El botón Protección alterna la protección general y recarga la
+  pestaña activa.
 
-Subir los archivos a la raíz del repositorio GitHub, incluyendo `.github/workflows/windows.yml`. GitHub Actions compila y adjunta el ZIP portable en Artifacts. Para un prerelease, crear la etiqueta `v0.2.2`.
+## Protección publicitaria
 
-## Limitaciones de esta versión
+El interceptor nativo WebResourceRequested evalúa las peticiones HTTP(S) que
+WebView2 entrega según las reglas del motor adblock-rust de Brave Software.
+Si coincide una regla de bloqueo, devuelve una respuesta local vacía antes de
+transferir el recurso. Se instala antes de cargar la página inicial de cada pestaña.
+La protección visual usa selectores CSS de las listas y un pequeño conjunto de
+selectores básicos; realiza una inspección periódica en la pestaña activa.
 
-- No ha sido compilada ni ejecutada en Windows en este entorno: la compilación real se verificará en GitHub Actions.
-- La dirección se actualiza por consulta periódica a la vista activa; pendiente de prueba en Windows.
-- Los títulos de pestañas son genéricos, no se extrae el título HTML.
-- No hay aún gestor de descargas ni modo privado. El bloqueador es inicial, basado en dominios y selectores CSS; no equivale a uBlock Origin.
-- WebView2 Runtime debe estar disponible en Windows.
-- Los datos portables deben ubicarse en una carpeta con permiso de escritura.
+GitHub Actions descarga EasyList, EasyPrivacy y Fanboy's Annoyance List en la
+compilación, comprueba que parezcan listas completas y registra sus hashes SHA-256.
+El EXE contiene esas listas; también se conservan los originales en Listas/ dentro
+del ZIP portable, junto con sus atribuciones. El fuente incluye únicamente
+marcadores de posición, por lo que debe ejecutarse el script de descarga ANTES de
+una compilación local. No es necesario descargar listas en el equipo donde se usa.
+Las listas se actualizan mediante una nueva compilación. No se autoactualizan.
 
-## Seguridad
+**No equivale a uBlock Origin ni a una implementación completa de Brave Shields.**
+No ejecuta scriptlets, ni reglas procedimentales, ni implementa todos los
+redireccionamientos de recursos. La interacción con iframes, trabajadores y
+publicidad servida por el propio sitio depende de WebView2 y de las reglas.
+Pueden quedar anuncios o superposiciones, y alguna regla puede romper una web.
+No se ha realizado una auditoría de seguridad. No aceptes avisos engañosos de
+Flash, reproducción, verificación de edad o notificaciones.
 
-El navegador bloquea la navegación manual a esquemas no HTTP(S). Las páginas web se procesan mediante el motor WebView2 del sistema. No se ha realizado auditoría de seguridad.
+## Datos portables y actualización
 
-## Corrección anterior 0.2.1
+A la primera ejecución se crea Datos/ junto al EXE en una carpeta escribible:
+- Datos/configuracion.json: configuración persistente (al guardar).
+- Datos/configuracion.json.bak: copia de configuración anterior cuando existe.
+- Datos/favoritos.json: marcadores.
+- Datos/WebView2: perfil asignado al motor (verificar creación en Windows).
+- Datos/interfaz.log y Datos/error_inicio.txt: diagnóstico.
+- Datos/bloqueo-dominios.txt: si se usaba en 0.2.2, se importa al cargar
+  la configuración por primera vez.
 
-- Se usa `wry::Rect` y `EventLoopBuilder::<String>::with_user_event().build()` para Tao.
-- El cierre de `run()` es compatible con el tipo de retorno Result.
-- Las vistas de contenido y la barra se crean como vistas hijas para respetar sus dimensiones.
-- La barra avisa cuando su documento está listo; el panel de favoritos amplía el área de la interfaz y no invade la vista de la web.
-- La carpeta de datos de WebView2 se configura mediante su variable de entorno antes de iniciar el motor. Debe comprobarse en Windows con los datos reales.
-- Se añaden pruebas unitarias a Actions antes de compilar y se muestran errores de escritura de favoritos.
-- El favorito intenta obtener la URL actual de la vista. La versión 0.2.2 añade sincronización periódica.
+Cierra el navegador, respalda Datos/ y sustituye el EXE por la versión nueva.
+No borres Datos/ si quieres conservar marcadores y preferencias.
 
-## Actualización desde GitHub Manager
+## Subir usando GitHub Manager
 
-Extraer el contenido completo del ZIP fuente directamente en ENTRADA del perfil
-`m4570r2/tecnicom-browser`, incluyendo la carpeta oculta `.github`.
-Reemplazar los archivos anteriores y subir a main. Actions ejecutará las pruebas y la compilación.
-Verificar que el registro indique tecnicom-browser v0.2.2. Descargar el ZIP portable de Artifacts.
-No publicar una versión estable sin probar la interfaz, pestañas y persistencia de favoritos en Windows.
+1. Selecciona el perfil m4570r2/tecnicom-browser.
+2. Extrae el ZIP fuente directamente en ENTRADA del perfil (no dentro de otra
+   carpeta), con Cargo.toml, src/, scripts/, tests/ y .github/ al mismo nivel.
+3. Reemplaza los archivos existentes y sube a main, incluyendo la carpeta oculta
+   .github y su workflow.
+4. En GitHub > Actions > Tecnicom Browser - Windows portable, espera a que finalicen
+   descarga de listas, pruebas y compilación.
+5. Descarga Artifacts > Tecnicom-Browser-0.3.0-Windows-x64.
+   Extrae hasta tener tecnicom-browser.exe y sus archivos.
+6. Para generar un prerelease, crea y sube la etiqueta v0.3.0 solo después de
+   comprobar Actions. El workflow publica el ZIP en Releases.
 
-No hay herramientas Rust ni entorno Windows disponibles en este entorno de preparación;
-la validación de Rust y de la ejecución sigue a cargo de Actions y del equipo Windows.
+El equipo Windows necesita Microsoft Edge WebView2 Runtime disponible.
+El ZIP no incluye una copia del runtime. El funcionamiento depende de su versión.
 
-## Versión 0.2.2: interfaz y protección
+## Verificación manual en Windows
 
-La barra se entrega desde un origen virtual de Wry: el HTML está incorporado en el EXE,
-no depende de un sitio externo ni de un servidor local. Se valida el origen del canal IPC.
-La app espera la confirmación de JavaScript y reintenta si no llega. Revisar
-`Datos/interfaz.log` si la barra no aparece.
+1. Abrir el portable, escribir una URL, crear y cerrar pestañas.
+2. Abrir ⚙, configurar una página de inicio, guardar, cerrar y reabrir;
+   comprobar el botón Inicio y el comportamiento de nuevas pestañas.
+3. Crear un marcador, editar su nombre, comprobarlo al reiniciar y eliminarlo.
+4. Comprobar que la protección esté activa y las tres listas tengan miles de
+   líneas. Cargar una página que solicite un recurso conocido de publicidad.
+   Comprobar que solicitudes inspeccionadas aumente y que bloqueos aumente cuando
+   una regla coincida. Los errores deberían permanecer en cero.
+5. Para comprobar el filtrado personalizado, añadir example.com, guardar y
+   navegar a https://example.com/ (debe bloquearse); quitarlo y volver a probar.
+6. Verificar bloqueo de ventanas emergentes y denegación de notificaciones.
+7. Añadir una excepción en una página de confianza y verificar que se aplique.
+8. Si aparecen anuncios, anotar URL, captura y los valores de diagnóstico para
+   identificar si falla el interceptor o si es necesario ampliar las reglas.
 
-El bloqueo de red utiliza WebResourceRequested de WebView2 para responder localmente a
-peticiones HTTP(S) de dominios publicitarios conocidos. Se instala antes de abrir el sitio.
-Se agrega una lista inicial editable por contribuciones locales en
-`Datos/bloqueo-dominios.txt` (un dominio adicional por línea; reiniciar).
-La protección también cancela nuevas ventanas cuando está activa, deniega permisos de
-notificaciones y aplica un filtro visual CSS limitado. El botón Protección muestra el
-total de peticiones y nuevas ventanas bloqueadas y permite alternar el filtro; la denegación
-de notificaciones se mantiene activa. El contador se reinicia cuando se cierra la app.
-Las ventanas emergentes legítimas pueden quedar bloqueadas; no abrir avisos engañosos.
+## Estado de validación
 
-No implementa EasyList completo, reglas uBlock Origin, bloqueo universal, ni detección
-garantizada de publicidad incrustada o por el propio sitio. Es una primera implementación.
-El código usa las mismas versiones de Tao y Wry y WebView2 COM 0.33 con Windows 0.58
-que la compilación anterior. La prueba del binario Windows es necesaria.
-
-### Pruebas manuales (Windows)
-
-1. Abrir el ZIP portable extraído en una carpeta escribible. La barra debe mostrar botones.
-2. Escribir una URL, abrir/cerrar pestañas, guardar un favorito y confirmar su persistencia.
-3. Con protección activa, cargar una página de prueba que solicite un recurso a
-   doubleclick.net. Comprobar el incremento del contador y que el recurso no se descargue.
-4. Verificar que ventanas emergentes no se abran con la protección activa, y que el
-   permiso de notificaciones sea denegado.
-5. Desactivar protección temporalmente en un sitio de confianza si rompe una función;
-   reactivarla después. Comprobar que el botón refleja el estado.
+La prueba JavaScript de la interfaz y el contrato de mensajes usa un DOM simulado.
+El workflow ejecuta además pruebas Rust de URL, reglas de bloqueo y configuración,
+y compila el binario real en Windows. En el entorno de preparación no hay Rust
+ni Windows. La compilación y ejecución nativa de 0.3.0 todavía no se han validado.
+La interfaz conserva la barra de direcciones, pestañas, botones de navegación,
+favoritos y adaptación al tema del sistema. No hay gestor de descargas ni modo
+privado todavía. Las implementaciones de vista y perfil requieren prueba real.

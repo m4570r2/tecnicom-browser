@@ -1,0 +1,17 @@
+Tecnicom Browser 0.3.0 — listas y motor de filtrado
+
+EasyList, EasyPrivacy y Fanboy's Annoyance List: The EasyList authors (https://easylist.to/).
+Fuente y condiciones: https://easylist.to/pages/licence.html
+Se distribuyen las listas originales sin modificaciones bajo CC BY-SA 3.0 cuando
+corresponde a la licencia dual de EasyList. Texto de la licencia:
+https://creativecommons.org/licenses/by-sa/3.0/legalcode
+Fuentes:
+https://easylist.to/easylist/easylist.txt
+https://easylist.to/easylist/easyprivacy.txt
+https://secure.fanboy.co.nz/fanboy-annoyance.txt
+
+adblock-rust: Brave Software y colaboradores.
+https://github.com/brave/adblock-rust
+Licencia MPL-2.0: https://www.mozilla.org/MPL/2.0/
+Fuente exacta de la dependencia: https://crates.io/crates/adblock/0.13.9
+No se modifica el código de la dependencia.

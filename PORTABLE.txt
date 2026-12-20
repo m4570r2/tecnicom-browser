@@ -1,14 +1,17 @@
-TECNICOM BROWSER 0.2.2 - EXPERIMENTAL
+TECNICOM BROWSER 0.3.0 — EXPERIMENTAL
+Windows x64 / Rust + WebView2
 
-Ejecutar tecnicom-browser.exe desde una carpeta con permiso de escritura.
-Se creará Datos/favoritos.json junto al ejecutable.
-Requiere Windows x64 y Microsoft Edge WebView2 Runtime.
+Extrae el ZIP portable en una carpeta escribible y ejecuta tecnicom-browser.exe.
+Requiere Microsoft Edge WebView2 Runtime disponible en Windows.
 No necesita instalar Rust, Cargo ni Visual Studio.
 
-El perfil de WebView2 se configura para Datos/WebView2. Mantén una copia de
-Datos con el programa y verifica que el perfil se cree correctamente.
-Si no inicia, revisa Datos/error_inicio.txt (si la carpeta permite escritura).
+Pulsa ⚙ para configurar Inicio, Marcadores y Bloqueos.
+Las listas EasyList, EasyPrivacy y Fanboy están incluidas en el EXE y en Listas/.
+No se requiere conexión para descargar las listas en el primer inicio.
+La protección no garantiza la eliminación de todos los anuncios.
 
-0.2.2: el botón Protección activa/desactiva el filtro inicial y muestra bloqueos.
-Si la barra no aparece, revisar Datos/interfaz.log. La denegación de notificaciones
-permanece activa. Los dominios adicionales se escriben en Datos/bloqueo-dominios.txt.
+Los datos se guardan en Datos/ junto al EXE. Conserva esa carpeta para actualizar.
+Si no inicia revisa Datos/error_inicio.txt e interfaz.log.
+Si persisten anuncios, abre Configuración > Bloqueos y revisa las solicitudes
+inspeccionadas, bloqueadas, errores y líneas de las listas.
+No aceptes avisos engañosos que aparezcan en páginas web.

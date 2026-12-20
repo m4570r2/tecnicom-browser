@@ -1,6 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod protection;
+mod settings;
+use settings::{Settings, HOME_DEFAULT};
 use protection::Protection;
 use serde::{Deserialize, Serialize};
 use std::{borrow::Cow, fs, io::Write, path::{Path, PathBuf}, time::{Duration, Instant}};
@@ -12,7 +14,7 @@ use tao::{
 };
 use wry::{Rect, WebView, WebViewBuilder};
 
-const HOME: &str = "https://www.google.com/";
+const HOME: &str = HOME_DEFAULT;
 const BAR_HEIGHT: f64 = 84.0;
 const UI_URL: &str = "tecnicom-ui://localhost/";
 fn is_ui_url(s: &str) -> bool {
@@ -40,8 +42,21 @@ struct UiState<'a> {
     status: &'a str,
     protection: bool,
     blocked: usize,
+    settings_open: bool,
+    config: &'a Settings,
+    inspected: usize,
+    filter_errors: usize,
+    filter_views: usize,
+    lists: [usize; 3],
 }
-struct Tab { webview: WebView, url: String }
+struct Tab { webview: WebView, url: String, serial: usize }
+#[derive(Deserialize)]
+struct CosmeticScan { classes: Vec<String>, ids: Vec<String>, url: String }
+#[derive(Deserialize)]
+struct ScanReply { serial: usize, payload: String }
+#[derive(Deserialize)]
+struct BookmarkEdit { index: Option<usize>, title: String, url: String }
+
 
 fn normalize(input: &str) -> Option<String> {
     let s = input.trim();
@@ -69,11 +84,11 @@ fn data_dir() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from(".")).join("Datos")
 }
 
-fn rects(size: PhysicalSize<u32>, scale: f64, favorites_open: bool) -> (Rect, Rect) {
+fn rects(size: PhysicalSize<u32>, scale: f64, favorites_open: bool, settings_open: bool) -> (Rect, Rect) {
     let scale = scale.max(0.1);
     let w = (size.width as f64 / scale).max(1.0);
     let h = (size.height as f64 / scale).max(1.0);
-    let requested = BAR_HEIGHT + if favorites_open { FAVORITES_HEIGHT } else { 0.0 };
+    let requested = if settings_open { h } else { BAR_HEIGHT + if favorites_open { FAVORITES_HEIGHT } else { 0.0 } };
     let top = requested.min((h - 1.0).max(1.0));
     (
         Rect { position: LogicalPosition::new(0.0, 0.0).into(), size: LogicalSize::new(w, top).into() },
@@ -81,37 +96,37 @@ fn rects(size: PhysicalSize<u32>, scale: f64, favorites_open: bool) -> (Rect, Re
     )
 }
 
-fn create_tab(window: &Window, address: &str, favorites_open: bool, protection: &Protection) -> Result<Tab, Box<dyn std::error::Error>> {
-    let (_, content) = rects(window.inner_size(), window.scale_factor(), favorites_open);
+fn create_tab(window: &Window, address: &str, favorites_open: bool, protection: &Protection, serial: usize) -> Result<Tab, Box<dyn std::error::Error>> {
+    let (_, content) = rects(window.inner_size(), window.scale_factor(), favorites_open, false);
     // Child webviews have independent coordinates within the window.
-    let popup = protection.clone();
+    let popup = protection.popup_handler();
     let view = WebViewBuilder::new()
         .with_bounds(content)
-        .with_new_window_req_handler(move |_| popup.allow_popup())
+        .with_new_window_req_handler(popup)
         .with_navigation_handler(|url| is_web_url(&url) || url == "about:blank")
         .with_url("about:blank")
         .build_as_child(window)?;
     protection.install(&view)?;
     view.load_url(address)?;
-    Ok(Tab { webview: view, url: address.to_owned() })
+    Ok(Tab { webview: view, url: address.to_owned(), serial })
 }
 
-fn layout(window: &Window, toolbar: &WebView, tabs: &[Tab], open: bool) {
-    let (bar, _) = rects(window.inner_size(), window.scale_factor(), open);
+fn layout(window: &Window, toolbar: &WebView, tabs: &[Tab], open: bool, settings_open: bool) {
+    let (bar, _) = rects(window.inner_size(), window.scale_factor(), open, settings_open);
     let _ = toolbar.set_bounds(bar);
     for tab in tabs {
-        let (_, content) = rects(window.inner_size(), window.scale_factor(), open);
+        let (_, content) = rects(window.inner_size(), window.scale_factor(), open, settings_open);
         let _ = tab.webview.set_bounds(content);
     }
 }
 
-fn update_toolbar(toolbar: &WebView, tabs: &[Tab], active: usize, favorites: &[Favorite], open: bool, status: &str, protection: &Protection) {
+fn update_toolbar(toolbar: &WebView, tabs: &[Tab], active: usize, favorites: &[Favorite], open: bool, status: &str, protection: &Protection, cfg: &Settings, settings_open: bool) {
     let state = UiState {
         tabs: tabs.iter().map(|tab| TabInfo {
             title: url::Url::parse(&tab.url).ok().and_then(|u| u.host_str().map(str::to_owned)).unwrap_or_else(|| "Nueva pestaña".into()),
             url: tab.url.clone(),
         }).collect(),
-        active, favorites, favorites_open: open, status, protection: protection.is_enabled(), blocked: protection.total(),
+        active, favorites, favorites_open: open, status, protection: cfg.enabled, blocked: protection.total(), settings_open, config: cfg, inspected: protection.requests(), filter_errors: protection.errors(), filter_views: protection.installed(), lists: protection.list_lines(),
     };
     if let Ok(json) = serde_json::to_string(&state) {
         let _ = toolbar.evaluate_script(&format!("if(typeof render==='function')render({json})"));
@@ -133,8 +148,10 @@ fn main() {
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let data = data_dir();
     fs::create_dir_all(&data)?;
-    let _ = fs::write(data.join("interfaz.log"), "Tecnicom Browser 0.2.2\n");
-    let protection = Protection::load(&data);
+    let _ = fs::write(data.join("interfaz.log"), "Tecnicom Browser 0.3.0\n");
+    let config_path = data.join("configuracion.json");
+    let mut cfg = settings::load(&config_path, &data.join("bloqueo-dominios.txt"));
+    let protection = Protection::new(cfg.clone());
     // Set this before creating any WebView2 environment.
     std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", data.join("WebView2"));
     let path = data.join("favoritos.json");
@@ -144,12 +161,13 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     // Tao 0.30 creates typed event loops through EventLoopBuilder.
     let event_loop = EventLoopBuilder::<String>::with_user_event().build();
     let window = WindowBuilder::new()
-        .with_title("Tecnicom Browser 0.2.2")
+        .with_title("Tecnicom Browser 0.3.0")
         .with_min_inner_size(LogicalSize::new(640.0, 400.0))
         .with_inner_size(LogicalSize::new(1200.0, 800.0))
         .build(&event_loop).expect("No se pudo crear la ventana");
-    let (bar, _) = rects(window.inner_size(), window.scale_factor(), false);
+    let (bar, _) = rects(window.inner_size(), window.scale_factor(), false, false);
     let proxy = event_loop.create_proxy();
+    let scan_proxy = event_loop.create_proxy();
     // Wry serves the embedded document through its virtual origin (no server or network).
     let toolbar = WebViewBuilder::new()
         .with_bounds(bar)
@@ -173,22 +191,26 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         })
         .with_new_window_req_handler(|_| false)
         .with_ipc_handler(move |request| {
-            if is_ui_url(&request.uri().to_string()) {
+            if is_ui_url(&request.uri().to_string()) && !request.body().starts_with("__cosmetic:") {
                 let _ = proxy.send_event(request.body().to_string());
             } else {
                 log_ui("IPC descartado: origen ajeno a la interfaz");
             }
         })
         .build_as_child(&window)?;
-    let mut tabs = vec![create_tab(&window, HOME, false, &protection)?];
+    let mut tabs = vec![create_tab(&window, &cfg.home, false, &protection, 1)?];
+    let mut next_serial = 2usize;
     let mut active = 0usize;
     let mut open = false;
+    let mut settings_open = false;
+    let mut last_requests = 0;
+    let mut last_errors = 0;
     let mut ui_ready = false;
     let mut retry = false;
     let mut next_tick = Instant::now() + Duration::from_secs(1);
     let started = Instant::now();
     let mut last_count = 0;
-    update_toolbar(&toolbar, &tabs, active, &favorites, open, "", &protection);
+    update_toolbar(&toolbar, &tabs, active, &favorites, open, "", &protection, &cfg, settings_open);
 
     event_loop.run(move |event: Event<'_, String>, _, control_flow| {
         // Do not poll continuously; one tick per second updates the address and counter.
@@ -200,44 +222,100 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 let _ = toolbar.load_url("http://tecnicom-ui.localhost/");
             }
             if !ui_ready && started.elapsed() >= Duration::from_secs(9) {
-                window.set_title("Tecnicom Browser 0.2.2 — Interfaz no lista (ver Datos/interfaz.log)");
+                window.set_title("Tecnicom Browser 0.3.0 — Interfaz no lista (ver Datos/interfaz.log)");
             }
             let mut changed = false;
             if let Ok(url) = tabs[active].webview.url() {
                 if is_web_url(&url) && tabs[active].url != url { tabs[active].url = url; changed = true; }
             }
-            protection.cosmetic(&tabs[active].webview);
+            if !settings_open {
+                // Sample visible-page classes and IDs for generic cosmetic filters.
+                // JS results can never invoke toolbar commands; only this internal event.
+                let serial = tabs[active].serial;
+                let proxy = scan_proxy.clone();
+                let _ = tabs[active].webview.evaluate_script_with_callback(
+                    r#"(()=>{const c=new Set(),i=new Set();let n=0;for(const el of document.querySelectorAll('[class],[id]')){if(++n>3000)break;if(el.id)i.add(el.id.slice(0,256));for(const v of el.classList){if(c.size<2500)c.add(v.slice(0,256));}}return {classes:[...c],ids:[...i],url:location.href};})()"#,
+                    move |payload| {
+                        let value = serde_json::json!({"serial":serial,"payload":payload}).to_string();
+                        let _ = proxy.send_event(format!("__cosmetic:{value}"));
+                    }
+                );
+            }
+            if settings_open && (last_requests != protection.requests() || last_errors != protection.errors()) { changed = true; }
+            last_requests = protection.requests(); last_errors = protection.errors();
             let count = protection.total();
             if count != last_count { last_count = count; changed = true; }
-            if changed && ui_ready { update_toolbar(&toolbar, &tabs, active, &favorites, open, "", &protection); }
+            if changed && ui_ready { update_toolbar(&toolbar, &tabs, active, &favorites, open, "", &protection, &cfg, settings_open); }
         }
         *control_flow = ControlFlow::WaitUntil(next_tick);
         match event {
             Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => *control_flow = ControlFlow::Exit,
             Event::WindowEvent { event: WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. }, .. } => {
-                layout(&window, &toolbar, &tabs, open);
+                layout(&window, &toolbar, &tabs, open, settings_open);
             }
             Event::UserEvent(payload) => {
+                if let Some(raw) = payload.strip_prefix("__cosmetic:") {
+                    if let Ok(reply) = serde_json::from_str::<ScanReply>(raw) {
+                        if !settings_open && tabs[active].serial == reply.serial && reply.payload.len() < 2_000_000 {
+                            if let Ok(scan) = serde_json::from_str::<CosmeticScan>(&reply.payload) {
+                                if tabs[active].webview.url().ok().as_deref() == Some(scan.url.as_str()) {
+                                    protection.cosmetic(&tabs[active].webview, &scan.url, &scan.classes, &scan.ids);
+                                }
+                            }
+                        }
+                    }
+                    return;
+                }
                 let Ok(cmd) = serde_json::from_str::<Command>(&payload) else { return; };
                 let mut status = String::new();
                 match cmd.action.as_str() {
                     "ready" => {
                         if !ui_ready { log_ui("Interfaz lista: IPC recibido"); }
                         ui_ready = true;
-                        window.set_title("Tecnicom Browser 0.2.2");
-                        layout(&window, &toolbar, &tabs, open);
+                        window.set_title("Tecnicom Browser 0.3.0");
+                        layout(&window, &toolbar, &tabs, open, settings_open);
                     }
                     "protection" => {
-                        protection.toggle();
-                        protection.cosmetic(&tabs[active].webview);
-                        let _ = tabs[active].webview.evaluate_script("location.reload()");
+                        let mut next = cfg.clone(); next.enabled = !next.enabled;
+                        match settings::save(&config_path, &next) {
+                            Ok(()) => { cfg = next; protection.apply(&cfg); let _ = tabs[active].webview.evaluate_script("location.reload()"); }
+                            Err(err) => status = err,
+                        }
                     }
-                    "favorites" => { open = !open; layout(&window, &toolbar, &tabs, open); }
+                    "settings" => { settings_open = !settings_open; open = false; layout(&window, &toolbar, &tabs, open, settings_open); }
+                    "saveSettings" => {
+                        match serde_json::from_str::<Settings>(&cmd.value) {
+                            Ok(mut next) => {
+                                next.home = next.home.trim().to_owned();
+                                match settings::save(&config_path, &next) {
+                                    Ok(()) => { cfg = next; protection.apply(&cfg); for tab in &tabs { let _ = tab.webview.evaluate_script("location.reload()"); } status = "Configuración guardada.".into(); }
+                                    Err(err) => status = err,
+                                }
+                            }
+                            Err(_) => status = "Configuración inválida.".into(),
+                        }
+                    }
+                    "bookmarkEdit" => {
+                        if let Ok(edit) = serde_json::from_str::<BookmarkEdit>(&cmd.value) {
+                            if is_web_url(edit.url.trim()) {
+                                let mut next = favorites.clone();
+                                let item = Favorite { title: if edit.title.trim().is_empty() { edit.url.trim().to_owned() } else { edit.title.trim().to_owned() }, url: edit.url.trim().to_owned() };
+                                if let Some(i) = edit.index {
+                                    if i < next.len() { next[i] = item; }
+                                } else if let Some(i) = next.iter().position(|f| f.url == item.url) { next[i] = item; }
+                                else { next.push(item); }
+                                match save_favorites(&path, &next) { Ok(()) => favorites = next, Err(err) => status = err }
+                            } else { status = "Introduce una URL HTTP o HTTPS válida.".into(); }
+                        }
+                    }
+                    "favorites" => { settings_open = false; open = !open; layout(&window, &toolbar, &tabs, open, settings_open); }
                     "new" => {
-                        match create_tab(&window, HOME, open, &protection) {
+                        settings_open = false; open = false; layout(&window, &toolbar, &tabs, open, settings_open);
+                        let address = if cfg.new_tab_home { cfg.home.as_str() } else { HOME };
+                        match create_tab(&window, address, open, &protection, next_serial) {
                             Ok(tab) => {
                                 let _ = tabs[active].webview.set_visible(false);
-                                tabs.push(tab);
+                                tabs.push(tab); next_serial += 1;
                                 active = tabs.len()-1;
                             }
                             Err(err) => status = format!("No se pudo abrir la pestaña: {err}"),
@@ -249,6 +327,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                                 let _ = tabs[active].webview.set_visible(false);
                                 active = index;
                                 let _ = tabs[active].webview.set_visible(true);
+                                if settings_open { settings_open = false; layout(&window, &toolbar, &tabs, open, settings_open); }
                             }
                         }
                     }
@@ -257,7 +336,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                             if index < tabs.len() {
                                 if tabs.len() == 1 {
                                     // Keep one tab even if opening a replacement would fail.
-                                    if tabs[0].webview.load_url(HOME).is_ok() { tabs[0].url = HOME.into(); }
+                                    if tabs[0].webview.load_url(&cfg.home).is_ok() { tabs[0].url = cfg.home.clone(); }
                                 } else {
                                     tabs.remove(index);
                                     if index < active { active -= 1; }
@@ -268,10 +347,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                         }
                     }
                     "go" | "home" => {
-                        let input = if cmd.action == "home" { HOME } else { cmd.value.as_str() };
+                        let input = if cmd.action == "home" { cfg.home.as_str() } else { cmd.value.as_str() };
                         if let Some(address) = normalize(input) {
                             match tabs[active].webview.load_url(&address) {
-                                Ok(()) => { tabs[active].url = address; if open { open = false; layout(&window, &toolbar, &tabs, open); } }
+                                Ok(()) => { tabs[active].url = address; if open || settings_open { open = false; settings_open = false; layout(&window, &toolbar, &tabs, open, settings_open); } }
                                 Err(err) => status = format!("No se pudo navegar: {err}"),
                             }
                         } else { status = "Dirección no válida".into(); }
@@ -299,7 +378,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     }
                     _ => {}
                 }
-                update_toolbar(&toolbar, &tabs, active, &favorites, open, &status, &protection);
+                update_toolbar(&toolbar, &tabs, active, &favorites, open, &status, &protection, &cfg, settings_open);
             }
             _ => {}
         }
